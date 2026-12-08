@@ -15,7 +15,7 @@ A daily snapshot of Yahoo Finance option chains, stored in Supabase Postgres.
 | `collector.py` | Fetches chains with yfinance and writes rows to Postgres |
 | `notify.py` | Sends the run summary to Telegram |
 | `sql/schema.sql` | Creates the `options_chain_snapshots` table and indexes |
-| `.github/workflows/collect.yml` | Scheduled and manual GitHub Actions workflow |
+| `.github/workflows/collect-options.yml` | Scheduled and manual GitHub Actions workflow |
 
 ## Stored columns
 
