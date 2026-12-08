@@ -288,31 +288,33 @@ def main() -> int:
             log.exception("database write failed")
             db_error = str(exc)[:300]
 
-    lines = [f"Snapshot {snapshot_ts:%Y-%m-%d %H:%M} UTC (NY date {today_ny})"]
-    for res in results:
-        if res.error:
-            lines.append(f"- {res.ticker}: ERROR {res.error}")
-        else:
-            lines.append(f"- {res.ticker}: spot {res.spot}, {len(res.expiries)} expiries, "
-                         f"{len(res.rows)} contracts")
-    if args.dry_run:
-        lines.append(f"Dry run: {len(all_rows)} rows parsed, nothing written.")
-    elif db_error:
-        lines.append(f"DB write FAILED: {db_error}")
-    else:
-        lines.append(f"Rows written: {written}")
+    lines: list[str] = []
     if all_rows:
         try:
-            lines.append("")
             cfg = picks.Settings.from_env()
             er_dates, er_note = earnings.next_earnings(
                 [res.ticker for res in results if res.rows],
                 today_ny, today_ny + timedelta(days=cfg.max_dte))
-            lines.append(picks.format_picks(picks.best_picks(all_rows, snapshot_ts, today_ny, cfg),
-                                            cfg, er_dates, er_note))
+            lines.append(picks.format_picks(
+                picks.best_picks(all_rows, snapshot_ts, today_ny, cfg), cfg, er_dates, er_note,
+                spots={res.ticker: res.spot for res in results}))
         except Exception as exc:  # noqa: BLE001 - picks must never fail the run
             log.exception("pick selection failed")
             lines.append(f"Pick selection failed: {exc}")
+        lines.append("")
+
+    lines.append(f"Snapshot {snapshot_ts:%Y-%m-%d %H:%M} UTC (NY date {today_ny})")
+    for res in results:
+        if res.error:
+            lines.append(f"{res.ticker}: ERROR {res.error}")
+        else:
+            lines.append(f"{res.ticker}: {len(res.expiries)} expiries, {len(res.rows):,} contracts")
+    if args.dry_run:
+        lines.append(f"Dry run: {len(all_rows):,} rows parsed, nothing written.")
+    elif db_error:
+        lines.append(f"DB write FAILED: {db_error}")
+    else:
+        lines.append(f"Rows written: {written:,}")
     summary = "\n".join(lines)
     print(summary)
     write_summary(summary)

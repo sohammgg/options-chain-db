@@ -105,26 +105,40 @@ After each successful collection, the message lists the best **cash-secured put*
 - Put: `mid / strike * 365 / DTE` (capital = cash secured at the strike)
 - Call: `mid / spot * 365 / DTE` (capital = value of the shares held)
 
-**Example**
+**Message layout** (on success; illustrative numbers)
 ```
-SMH (spot 423.32)
-  Put : 18 Dec 405P | 10d | delta -0.26 | 4.3% OTM
-        mid 5.25 (5.20/5.30) | IV 45% | OI 500 | 47.3% ann.
+SPOT
+DRAM  39.56
+SOFI  25.10
+
+SELL PUT
+DRAM  18 Dec 36P @ 0.85 | 10d | delta -0.25 | 9% OTM | 86% ann.
+      WARNING: earnings before expiry: Micron 17 Dec (after close)
+SOFI  24 Dec 23P @ 0.40 | 16d | delta -0.24 | 8% OTM | 40% ann.
+
+SELL CALL
+...
+
+EARNINGS (next 50 days)
+DRAM  Micron 17 Dec (after close), SK Hynix 22 Jan
+SOFI  26 Jan (before open)
+
+Filters: |delta| 0.20-0.30, 1-50 DTE, ranked by annualized yield.
+
+Snapshot 2026-12-08 15:02 UTC (NY date 2026-12-08)
+DRAM: 10 expiries, 949 contracts
+SOFI: 10 expiries, 1,520 contracts
+Rows written: 2,469
+
+SUCCESS: data saved.
 ```
+Failed, skipped or cancelled runs start with a `[Options collector] FAILED` (or `SKIPPED`, `CANCELLED`) line instead, so problems stand out.
 
 **Earnings warnings:** the message shows the next earnings dates within the pick window and flags any pick whose expiry comes after a report. A report after the close on expiry day is not flagged, because the option has already expired.
 
 - **Sources:** Finnhub's free earnings calendar if `FINNHUB_API_KEY` is set, then Yahoo Finance for any symbol Finnhub returns nothing for. Without a key, Yahoo alone is used.
 - **ETF proxies:** an ETF has no earnings of its own, so it can be mapped to the companies that drive it. By default, DRAM uses Micron (`MU`), SK Hynix (`000660.KS`) and Samsung (`005930.KS`).
 - **Changing the mapping:** set a repository variable `EARNINGS_PROXIES`, for example `DRAM:MU,000660.KS,005930.KS;SMH:NVDA,TSM`. Separate tickers with `;`, and companies with `,`. Use Yahoo symbols.
-
-```
-DRAM (spot 39.56)
-  Earnings: Micron 17 Dec (after close), SK Hynix 22 Jan
-  Put : 18 Dec 36P | 10d | delta -0.25 | 9.0% OTM
-        ...
-        WARNING: earnings before expiry: Micron 17 Dec (after close)
-```
 
 **Tuning** (optional repository variables): `PICK_DELTA_MIN`, `PICK_DELTA_MAX`, `PICK_MIN_DTE`, `PICK_MAX_DTE`, `PICK_MAX_SPREAD_PCT`, `PICK_MIN_OI`.
 

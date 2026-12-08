@@ -66,10 +66,16 @@ def main() -> int:
     if status == "success" and summary.startswith("Skipped"):
         label = "SKIPPED"
 
-    parts = [f"[Options collector] {label}"]
-    parts.append(summary or "No summary produced (the job failed before the collector ran).")
-    if os.environ.get("RUN_URL"):
-        parts.append(os.environ["RUN_URL"])
+    body = summary or "No summary produced (the job failed before the collector ran)."
+    url = os.environ.get("RUN_URL")
+    if label == "SUCCESS":
+        # Picks first; a short status line at the bottom.
+        parts = [body, "SUCCESS: data saved."]
+    else:
+        # Failures, skips and cancellations lead with the status so they stand out.
+        parts = [f"[Options collector] {label}", body]
+    if url:
+        parts.append(url)
 
     send(token, chat_id, "\n\n".join(parts))
     print("Telegram notification sent")
