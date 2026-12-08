@@ -14,6 +14,7 @@ A daily snapshot of Yahoo Finance option chains, stored in Supabase Postgres.
 | --- | --- |
 | `collector.py` | Fetches chains with yfinance and writes rows to Postgres |
 | `picks.py` | Picks the best put and call to sell per ticker for the Telegram summary |
+| `earnings.py` | Looks up upcoming earnings dates from Finnhub |
 | `notify.py` | Sends the run summary to Telegram |
 | `sql/schema.sql` | Creates the `options_chain_snapshots` table and indexes |
 | `.github/workflows/collect-options.yml` | Scheduled and manual GitHub Actions workflow |
@@ -67,6 +68,7 @@ In the repository, go to **Settings > Secrets and variables > Actions**.
 | `DATABASE_URL` | Session pooler URI from step 2 |
 | `TELEGRAM_BOT_TOKEN` | Bot token from step 3 |
 | `TELEGRAM_CHAT_ID` | Chat id from step 3 |
+| `FINNHUB_API_KEY` | Optional. Free key from finnhub.io, used for earnings warnings |
 
 **Variables** (optional, on the **Variables** tab):
 
@@ -108,6 +110,16 @@ After each successful collection, the message lists the best **cash-secured put*
 SMH (spot 423.32)
   Put : 18 Dec 405P | 10d | delta -0.26 | 4.3% OTM
         mid 5.25 (5.20/5.30) | IV 45% | OI 500 | 47.3% ann.
+```
+
+**Earnings warnings:** if `FINNHUB_API_KEY` is set, the message shows each ticker's next earnings date within the pick window, from Finnhub's free earnings calendar. A pick is flagged when the report lands before its expiry, or on expiry day before or during the session. A report after the close on expiry day is not flagged, because the option has already expired. ETFs such as SMH and DRAM have no earnings, so they show no warning. Without a key, the picks still run and the message notes that the check is off.
+
+```
+MU (spot 678.12)
+  Next earnings: 17 Dec (after close)
+  Put : 18 Dec 640P | 10d | delta -0.25 | 5.6% OTM
+        ...
+        WARNING: earnings 17 Dec (after close) before this expiry
 ```
 
 **Tuning** (optional repository variables): `PICK_DELTA_MIN`, `PICK_DELTA_MAX`, `PICK_MIN_DTE`, `PICK_MAX_DTE`, `PICK_MAX_SPREAD_PCT`, `PICK_MIN_OI`.

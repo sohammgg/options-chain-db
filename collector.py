@@ -20,7 +20,7 @@ import os
 import sys
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, TypeVar
 from zoneinfo import ZoneInfo
 
@@ -28,6 +28,7 @@ import holidays
 import pandas as pd
 import yfinance as yf
 
+import earnings
 import picks
 
 NY_TZ = ZoneInfo("America/New_York")
@@ -303,7 +304,12 @@ def main() -> int:
     if all_rows:
         try:
             lines.append("")
-            lines.append(picks.format_picks(picks.best_picks(all_rows, snapshot_ts, today_ny)))
+            cfg = picks.Settings.from_env()
+            er_dates, er_note = earnings.next_earnings(
+                [res.ticker for res in results if res.rows],
+                today_ny, today_ny + timedelta(days=cfg.max_dte))
+            lines.append(picks.format_picks(picks.best_picks(all_rows, snapshot_ts, today_ny, cfg),
+                                            cfg, er_dates, er_note))
         except Exception as exc:  # noqa: BLE001 - picks must never fail the run
             log.exception("pick selection failed")
             lines.append(f"Pick selection failed: {exc}")

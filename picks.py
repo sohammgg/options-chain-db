@@ -140,8 +140,11 @@ def _fmt_strike(k: float) -> str:
     return f"{k:g}"
 
 
-def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None = None) -> str:
+def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None = None,
+                 earnings: dict | None = None, earnings_note: str | None = None) -> str:
+    """earnings: optional {ticker: earnings.Earnings} used to flag picks that span a report."""
     cfg = cfg or Settings.from_env()
+    earnings = earnings or {}
     lines = [f"Best to sell (|delta| {cfg.delta_min:.2f}-{cfg.delta_max:.2f}, "
              f"{cfg.min_dte}-{cfg.max_dte} DTE, ranked by annualized yield)"]
     for ticker in sorted(picks):
@@ -149,6 +152,9 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
         spot = next((p.spot for p in slot.values() if p), None)
         lines.append("")
         lines.append(f"{ticker}" + (f" (spot {spot:g})" if spot else ""))
+        er = earnings.get(ticker)
+        if er:
+            lines.append(f"  Next earnings: {er.label}")
         for otype, label in (("P", "Put "), ("C", "Call")):
             p = slot[otype]
             if p is None:
@@ -163,4 +169,9 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
                 f"        mid {p.mid:.2f} ({p.bid:.2f}/{p.ask:.2f}) | IV {p.iv * 100:.0f}% | "
                 f"OI {p.oi or 0:,} | {p.ann_yield * 100:.1f}% ann."
             )
+            if er and er.hits(p.expiry):
+                lines.append(f"        WARNING: earnings {er.label} before this expiry")
+    if earnings_note:
+        lines.append("")
+        lines.append(earnings_note)
     return "\n".join(lines)
