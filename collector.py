@@ -303,14 +303,15 @@ def main() -> int:
             lines.append(f"Pick selection failed: {exc}")
         lines.append("")
 
-    lines.append(f"Snapshot {snapshot_ts:%Y-%m-%d %H:%M} UTC (NY date {today_ny})")
+    w = max((len(r.ticker) for r in results), default=4) + 2
+    lines.append(f"Snapshot {snapshot_ts:%d %b %H:%M} UTC")
     for res in results:
         if res.error:
-            lines.append(f"{res.ticker}: ERROR {res.error}")
+            lines.append(f"{res.ticker:<{w}}ERROR: {res.error}")
         else:
-            lines.append(f"{res.ticker}: {len(res.expiries)} expiries, {len(res.rows):,} contracts")
+            lines.append(f"{res.ticker:<{w}}{len(res.expiries)} exp | {len(res.rows):,} rows")
     if args.dry_run:
-        lines.append(f"Dry run: {len(all_rows):,} rows parsed, nothing written.")
+        lines.append(f"Dry run: {len(all_rows):,} rows, not saved")
     elif db_error:
         lines.append(f"DB write FAILED: {db_error}")
     else:

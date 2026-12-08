@@ -12,6 +12,7 @@ Environment variables:
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import sys
@@ -19,14 +20,16 @@ import time
 import urllib.parse
 import urllib.request
 
-MAX_LEN = 4000  # Telegram limit is 4096 characters
+MAX_LEN = 3800  # Telegram limit is 4096 characters after formatting
 
 
 def send(token: str, chat_id: str, text: str, attempts: int = 3) -> None:
+    """Send `text` as HTML (callers escape their own content)."""
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     data = urllib.parse.urlencode({
         "chat_id": chat_id,
-        "text": text[:MAX_LEN],
+        "text": text,
+        "parse_mode": "HTML",
         "disable_web_page_preview": "true",
     }).encode()
     for attempt in range(1, attempts + 1):
@@ -67,17 +70,21 @@ def main() -> int:
         label = "SKIPPED"
 
     body = summary or "No summary produced (the job failed before the collector ran)."
-    url = os.environ.get("RUN_URL")
     if label == "SUCCESS":
         # Picks first; a short status line at the bottom.
-        parts = [body, "SUCCESS: data saved."]
+        body = f"{body}\n\nSUCCESS: data saved."
     else:
         # Failures, skips and cancellations lead with the status so they stand out.
-        parts = [f"[Options collector] {label}", body]
+        body = f"[Options collector] {label}\n\n{body}"
+    if len(body) > MAX_LEN:
+        body = body[:MAX_LEN] + "\n...(truncated)"
+    # <pre> renders in fixed-width font so the columns line up on a phone.
+    text = f"<pre>{html.escape(body, quote=False)}</pre>"
+    url = os.environ.get("RUN_URL")
     if url:
-        parts.append(url)
+        text += f"\n{html.escape(url)}"
 
-    send(token, chat_id, "\n\n".join(parts))
+    send(token, chat_id, text)
     print("Telegram notification sent")
     return 0
 

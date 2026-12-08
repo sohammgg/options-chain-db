@@ -50,6 +50,11 @@ class Earnings:
         when = HOUR_LABELS.get(self.hour, "")
         return f"{self.date:%d %b}" + (f" ({when})" if when else "")
 
+    @property
+    def short_label(self) -> str:
+        """e.g. '17 Dec (amc)'; fits the narrow Telegram layout."""
+        return f"{self.date:%d %b}" + (f" ({self.hour})" if self.hour in HOUR_LABELS else "")
+
     def hits(self, expiry: date) -> bool:
         """True if this report lands while a contract expiring on `expiry` is still open."""
         if self.date < expiry:
@@ -158,7 +163,7 @@ def next_earnings(tickers: list[str], start: date, end: date
 
     notes = []
     if not token:
-        notes.append("Earnings from Yahoo only (FINNHUB_API_KEY not set).")
+        notes.append("Source: Yahoo only\n(FINNHUB_API_KEY not set)")
     if failed:
-        notes.append(f"Earnings check failed for: {', '.join(failed)}.")
-    return result, " ".join(notes) or None
+        notes.append("Lookup failed:\n" + "\n".join(f"  {n}" for n in failed))
+    return result, "\n".join(notes) or None

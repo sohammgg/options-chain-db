@@ -147,8 +147,9 @@ def _fmt_price(x: float | None) -> str:
 def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None = None,
                  earnings: dict | None = None, earnings_note: str | None = None,
                  spots: dict[str, float | None] | None = None) -> str:
-    """Telegram-friendly block: Spot, Sell Put, Sell Call, Earnings.
+    """Narrow Telegram block: SPOT, SELL PUT, SELL CALL, EARNINGS.
 
+    Lines stay around 27 characters so they fit a phone screen in fixed-width font.
     earnings: optional {ticker: [earnings.Earnings]} used to flag picks that span a report.
     spots:    optional {ticker: spot}; tickers listed here are shown even without picks.
     """
@@ -159,11 +160,15 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
         if spots.get(t) is None:
             spots[t] = next((p.spot for p in slot.values() if p), None)
     tickers = list(spots)
-    width = max((len(t) for t in tickers), default=4)
+    w = max((len(t) for t in tickers), default=4) + 2
+    pad = " " * w
+
+    def who(e, t: str) -> str:
+        return ("Earnings" if e.symbol == t else e.name) + " " + e.short_label
 
     lines = ["SPOT"]
     for t in tickers:
-        lines.append(f"{t:<{width}}  {_fmt_price(spots[t])}")
+        lines.append(f"{t:<{w}}{_fmt_price(spots[t])}")
 
     for otype, title in (("P", "SELL PUT"), ("C", "SELL CALL")):
         lines.append("")
@@ -171,31 +176,29 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
         for t in tickers:
             p = (picks.get(t) or {}).get(otype)
             if p is None:
-                lines.append(f"{t:<{width}}  none met the filters")
+                lines.append(f"{t:<{w}}none met filters")
                 continue
             otm = abs(p.strike / p.spot - 1) * 100
-            lines.append(f"{t:<{width}}  {p.expiry:%d %b} {_fmt_strike(p.strike)}{otype} "
-                         f"@ {p.mid:.2f} | {p.dte}d | delta {p.delta:+.2f} | {otm:.0f}% OTM | "
-                         f"{p.ann_yield * 100:.0f}% ann.")
-            hit = [e for e in earnings.get(t) or [] if e.hits(p.expiry)]
-            if hit:
-                who = ", ".join(e.label if e.symbol == t else f"{e.name} {e.label}" for e in hit)
-                lines.append(f"{'':<{width}}  WARNING: earnings before expiry: {who}")
+            lines.append(f"{t:<{w}}{p.expiry:%d %b} {_fmt_strike(p.strike)}{otype} @ {p.mid:.2f}")
+            lines.append(f"{pad}{p.dte}d | delta {p.delta:+.2f}")
+            lines.append(f"{pad}{otm:.0f}% OTM | {p.ann_yield * 100:.0f}% ann.")
+            for e in earnings.get(t) or []:
+                if e.hits(p.expiry):
+                    lines.append(f"{pad}! {who(e, t)}")
 
     er_lines = []
     for t in tickers:
-        ers = earnings.get(t) or []
-        if ers:
-            er_lines.append(f"{t:<{width}}  " + ", ".join(
-                e.label if e.symbol == t else f"{e.name} {e.label}" for e in ers))
+        for i, e in enumerate(earnings.get(t) or []):
+            er_lines.append(f"{t if i == 0 else '':<{w}}{who(e, t)}")
     if er_lines or earnings_note:
         lines.append("")
-        lines.append(f"EARNINGS (next {cfg.max_dte} days)")
+        lines.append(f"EARNINGS (next {cfg.max_dte}d)")
         lines.extend(er_lines or ["None found."])
         if earnings_note:
             lines.append(earnings_note)
 
     lines.append("")
-    lines.append(f"Filters: |delta| {cfg.delta_min:.2f}-{cfg.delta_max:.2f}, "
-                 f"{cfg.min_dte}-{cfg.max_dte} DTE, ranked by annualized yield.")
+    lines.append(f"delta {cfg.delta_min:.2f}-{cfg.delta_max:.2f}, {cfg.min_dte}-{cfg.max_dte} DTE")
+    lines.append("ranked by annualized yield")
+    lines.append("! = earnings before expiry")
     return "\n".join(lines)
