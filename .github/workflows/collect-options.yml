@@ -35,6 +35,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          EARNINGS_PROXIES: ${{ vars.EARNINGS_PROXIES || 'DRAM:MU,000660.KS,005930.KS' }}
           TICKERS: ${{ vars.TICKERS || 'DRAM,MU,SMH' }}
           MAX_DAYS_TO_EXPIRY: ${{ vars.MAX_DAYS_TO_EXPIRY || '50' }}
           SUMMARY_FILE: run_summary.txt

@@ -14,7 +14,7 @@ A daily snapshot of Yahoo Finance option chains, stored in Supabase Postgres.
 | --- | --- |
 | `collector.py` | Fetches chains with yfinance and writes rows to Postgres |
 | `picks.py` | Picks the best put and call to sell per ticker for the Telegram summary |
-| `earnings.py` | Looks up upcoming earnings dates from Finnhub |
+| `earnings.py` | Looks up upcoming earnings dates (Finnhub, then Yahoo), including ETF proxy companies |
 | `notify.py` | Sends the run summary to Telegram |
 | `sql/schema.sql` | Creates the `options_chain_snapshots` table and indexes |
 | `.github/workflows/collect-options.yml` | Scheduled and manual GitHub Actions workflow |
@@ -68,7 +68,7 @@ In the repository, go to **Settings > Secrets and variables > Actions**.
 | `DATABASE_URL` | Session pooler URI from step 2 |
 | `TELEGRAM_BOT_TOKEN` | Bot token from step 3 |
 | `TELEGRAM_CHAT_ID` | Chat id from step 3 |
-| `FINNHUB_API_KEY` | Optional. Free key from finnhub.io, used for earnings warnings |
+| `FINNHUB_API_KEY` | Optional. Free key from finnhub.io. Earnings fall back to Yahoo without it |
 
 **Variables** (optional, on the **Variables** tab):
 
@@ -112,14 +112,18 @@ SMH (spot 423.32)
         mid 5.25 (5.20/5.30) | IV 45% | OI 500 | 47.3% ann.
 ```
 
-**Earnings warnings:** if `FINNHUB_API_KEY` is set, the message shows each ticker's next earnings date within the pick window, from Finnhub's free earnings calendar. A pick is flagged when the report lands before its expiry, or on expiry day before or during the session. A report after the close on expiry day is not flagged, because the option has already expired. ETFs such as SMH and DRAM have no earnings, so they show no warning. Without a key, the picks still run and the message notes that the check is off.
+**Earnings warnings:** the message shows the next earnings dates within the pick window and flags any pick whose expiry comes after a report. A report after the close on expiry day is not flagged, because the option has already expired.
+
+- **Sources:** Finnhub's free earnings calendar if `FINNHUB_API_KEY` is set, then Yahoo Finance for any symbol Finnhub returns nothing for. Without a key, Yahoo alone is used.
+- **ETF proxies:** an ETF has no earnings of its own, so it can be mapped to the companies that drive it. By default, DRAM uses Micron (`MU`), SK Hynix (`000660.KS`) and Samsung (`005930.KS`).
+- **Changing the mapping:** set a repository variable `EARNINGS_PROXIES`, for example `DRAM:MU,000660.KS,005930.KS;SMH:NVDA,TSM`. Separate tickers with `;`, and companies with `,`. Use Yahoo symbols.
 
 ```
-MU (spot 678.12)
-  Next earnings: 17 Dec (after close)
-  Put : 18 Dec 640P | 10d | delta -0.25 | 5.6% OTM
+DRAM (spot 39.56)
+  Earnings: Micron 17 Dec (after close), SK Hynix 22 Jan
+  Put : 18 Dec 36P | 10d | delta -0.25 | 9.0% OTM
         ...
-        WARNING: earnings 17 Dec (after close) before this expiry
+        WARNING: earnings before expiry: Micron 17 Dec (after close)
 ```
 
 **Tuning** (optional repository variables): `PICK_DELTA_MIN`, `PICK_DELTA_MAX`, `PICK_MIN_DTE`, `PICK_MAX_DTE`, `PICK_MAX_SPREAD_PCT`, `PICK_MIN_OI`.
