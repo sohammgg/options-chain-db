@@ -1,0 +1,80 @@
+"""Send a Telegram message with the collector's run status.
+
+Usage:
+    python notify.py --status success|failure|cancelled [--summary-file run_summary.txt]
+
+Environment variables:
+    TELEGRAM_BOT_TOKEN   Bot token from @BotFather
+    TELEGRAM_CHAT_ID     Chat, group or channel id to post to
+    RUN_URL              Optional link to the CI run, appended to the message
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+MAX_LEN = 4000  # Telegram limit is 4096 characters
+
+
+def send(token: str, chat_id: str, text: str, attempts: int = 3) -> None:
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    data = urllib.parse.urlencode({
+        "chat_id": chat_id,
+        "text": text[:MAX_LEN],
+        "disable_web_page_preview": "true",
+    }).encode()
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=20) as r:
+                body = json.loads(r.read())
+                if body.get("ok"):
+                    return
+                raise RuntimeError(body)
+        except Exception as exc:  # noqa: BLE001
+            if attempt == attempts:
+                raise
+            print(f"Telegram send failed ({exc}), retrying", file=sys.stderr)
+            time.sleep(3 * attempt)
+
+
+def main() -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("--status", required=True)
+    p.add_argument("--summary-file", default="run_summary.txt")
+    args = p.parse_args()
+
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat_id:
+        print("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set; skipping notification")
+        return 0
+
+    summary = ""
+    if os.path.exists(args.summary_file):
+        with open(args.summary_file, encoding="utf-8") as fh:
+            summary = fh.read().strip()
+
+    status = args.status.lower()
+    label = {"success": "SUCCESS", "failure": "FAILED", "cancelled": "CANCELLED"}.get(
+        status, status.upper())
+    if status == "success" and summary.startswith("Skipped"):
+        label = "SKIPPED"
+
+    parts = [f"[Options collector] {label}"]
+    parts.append(summary or "No summary produced (the job failed before the collector ran).")
+    if os.environ.get("RUN_URL"):
+        parts.append(os.environ["RUN_URL"])
+
+    send(token, chat_id, "\n\n".join(parts))
+    print("Telegram notification sent")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

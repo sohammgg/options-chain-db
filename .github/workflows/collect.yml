@@ -1,0 +1,53 @@
+name: Collect options chains
+
+on:
+  schedule:
+    # 15:00 UTC = 23:00 SGT, Monday to Friday.
+    # GitHub may start scheduled runs several minutes late at busy times.
+    - cron: "0 15 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even on a weekend or US market holiday"
+        type: boolean
+        default: false
+
+concurrency:
+  group: collect-options
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run collector
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TICKERS: ${{ vars.TICKERS || 'DRAM,MU,SMH' }}
+          MAX_DAYS_TO_EXPIRY: ${{ vars.MAX_DAYS_TO_EXPIRY || '50' }}
+          SUMMARY_FILE: run_summary.txt
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then
+            python collector.py --force
+          else
+            python collector.py
+          fi
+
+      - name: Notify Telegram
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 notify.py --status "${{ job.status }}" --summary-file run_summary.txt
