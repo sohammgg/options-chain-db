@@ -4,11 +4,14 @@ For each ticker it picks one cash-secured put and one covered call:
     1. Keep two-sided, reasonably tight, liquid quotes with a sane Yahoo IV.
     2. Compute Black-Scholes delta from Yahoo IV.
     3. Keep contracts with |delta| inside the target range and DTE inside the window.
-    4. Rank by annualized yield and take the top one.
+    4. Rank by annualized yield at a realistic fill price and take the top one.
 
-Annualized yield:
-    put  = mid / strike * 365 / DTE   (capital = cash secured at the strike)
-    call = mid / spot   * 365 / DTE   (capital = value of 100 shares held)
+Realistic fill (sellers usually fill a little below mid):
+    fill = mid - PICK_FILL_SPREAD_FRAC * (ask - bid)
+
+Annualized yield, at the fill price:
+    put  = fill / strike * 365 / DTE   (capital = cash secured at the strike)
+    call = fill / spot   * 365 / DTE   (capital = value of 100 shares held)
 
 Settings (environment variables, all optional):
     PICK_DELTA_MIN       default 0.20
@@ -17,6 +20,7 @@ Settings (environment variables, all optional):
     PICK_MAX_DTE         default 50
     PICK_MAX_SPREAD_PCT  default 25   (ask - bid) / mid, in percent
     PICK_MIN_OI          default 10   minimum open interest
+    PICK_FILL_SPREAD_FRAC default 0.25 share of the spread given up below mid
     RISK_FREE_RATE       default 0.04 used for delta
 """
 
@@ -45,6 +49,7 @@ class Settings:
     max_spread_pct: float = 25.0
     min_oi: int = 10
     risk_free: float = 0.04
+    fill_spread_frac: float = 0.25
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -57,6 +62,7 @@ class Settings:
             max_spread_pct=float(e("PICK_MAX_SPREAD_PCT", cls.max_spread_pct)),
             min_oi=int(e("PICK_MIN_OI", cls.min_oi)),
             risk_free=float(e("RISK_FREE_RATE", cls.risk_free)),
+            fill_spread_frac=float(e("PICK_FILL_SPREAD_FRAC", cls.fill_spread_frac)),
         )
 
 
@@ -76,6 +82,8 @@ class Pick:
     volume: int | None
     ann_yield: float
     spot: float
+    fill: float = 0.0
+    spread_pct: float = 0.0
 
 
 def _norm_cdf(x: float) -> float:
@@ -109,7 +117,8 @@ def best_picks(rows: list[tuple], snapshot_ts: datetime, today_ny: date,
             continue
         if not (0.01 < iv < 5.0):
             continue  # Yahoo uses placeholders like 1e-05 on dead strikes
-        if (ask - bid) / mid * 100 > cfg.max_spread_pct:
+        spread_pct = (ask - bid) / mid * 100
+        if spread_pct > cfg.max_spread_pct:
             continue
         oi = row[OI]
         if (oi or 0) < cfg.min_oi:
@@ -125,14 +134,16 @@ def best_picks(rows: list[tuple], snapshot_ts: datetime, today_ny: date,
             continue
 
         capital = strike if otype == "P" else spot
-        ann = mid / capital * 365 / dte
+        fill = mid - cfg.fill_spread_frac * (ask - bid)
+        ann = fill / capital * 365 / dte
 
         current = slot[otype]
         if current is None or ann > current.ann_yield:
             slot[otype] = Pick(ticker=ticker, option_type=otype, expiry=row[EXPIRY],
                                strike=strike, dte=dte, delta=delta, mid=mid, bid=bid,
                                ask=ask, iv=iv, oi=oi, volume=row[VOLUME],
-                               ann_yield=ann, spot=spot)
+                               ann_yield=ann, spot=spot, fill=fill,
+                               spread_pct=spread_pct)
     return out
 
 
@@ -182,6 +193,7 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
             lines.append(f"{t:<{w}}{p.expiry:%d %b} {_fmt_strike(p.strike)}{otype} @ {p.mid:.2f}")
             lines.append(f"{pad}{p.dte}d | delta {p.delta:+.2f}")
             lines.append(f"{pad}{otm:.0f}% OTM | {p.ann_yield * 100:.0f}% ann.")
+            lines.append(f"{pad}{p.spread_pct:.0f}% sprd | fill {p.fill:.2f}")
             for e in earnings.get(t) or []:
                 if e.hits(p.expiry):
                     lines.append(f"{pad}! {who(e, t)}")
@@ -199,6 +211,8 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
 
     lines.append("")
     lines.append(f"delta {cfg.delta_min:.2f}-{cfg.delta_max:.2f}, {cfg.min_dte}-{cfg.max_dte} DTE")
-    lines.append("ranked by annualized yield")
+    lines.append("@ = mid price")
+    lines.append(f"fill = mid - {cfg.fill_spread_frac * 100:.0f}% of spread")
+    lines.append("ranked by yield at fill")
     lines.append("! = earnings before expiry")
     return "\n".join(lines)

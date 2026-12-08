@@ -101,9 +101,11 @@ After each successful collection, the message lists the best **cash-secured put*
 - |delta| between 0.20 and 0.30, using Black-Scholes delta from Yahoo IV and a 4% risk-free rate
 - 1 to 50 days to expiry
 
-**Ranking:** highest annualized yield.
-- Put: `mid / strike * 365 / DTE` (capital = cash secured at the strike)
-- Call: `mid / spot * 365 / DTE` (capital = value of the shares held)
+**Ranking:** highest annualized yield at a realistic fill price.
+- Fill: `mid - 25% of (ask - bid)`. Sellers usually fill a little below mid, so wide quotes are penalised.
+- Put: `fill / strike * 365 / DTE` (capital = cash secured at the strike)
+- Call: `fill / spot * 365 / DTE` (capital = value of the shares held)
+- Each pick also shows its spread as a % of mid.
 
 **Message layout** (on success; illustrative numbers). The bot sends it in fixed-width font, with lines of about 27 characters so it fits a phone screen.
 ```
@@ -114,11 +116,13 @@ SOFI  25.10
 SELL PUT
 DRAM  18 Dec 36P @ 0.85
       10d | delta -0.25
-      9% OTM | 86% ann.
+      9% OTM | 84% ann.
+      6% sprd | fill 0.83
       ! Micron 17 Dec (amc)
 SOFI  24 Dec 23P @ 0.40
       16d | delta -0.24
-      8% OTM | 40% ann.
+      8% OTM | 38% ann.
+      5% sprd | fill 0.39
 
 SELL CALL
 ...
@@ -129,7 +133,9 @@ DRAM  Micron 17 Dec (amc)
 SOFI  Earnings 26 Jan (bmo)
 
 delta 0.20-0.30, 1-50 DTE
-ranked by annualized yield
+@ = mid price
+fill = mid - 25% of spread
+ranked by yield at fill
 ! = earnings before expiry
 
 Snapshot 08 Dec 15:02 UTC
@@ -149,7 +155,7 @@ Failed, skipped or cancelled runs start with a `[Options collector] FAILED` (or 
 - **ETF proxies:** an ETF has no earnings of its own, so it can be mapped to the companies that drive it. By default, DRAM uses Micron (`MU`), SK Hynix (`000660.KS`) and Samsung (`005930.KS`).
 - **Changing the mapping:** set a repository variable `EARNINGS_PROXIES`, for example `DRAM:MU,000660.KS,005930.KS;SMH:NVDA,TSM`. Separate tickers with `;`, and companies with `,`. Use Yahoo symbols.
 
-**Tuning** (optional repository variables): `PICK_DELTA_MIN`, `PICK_DELTA_MAX`, `PICK_MIN_DTE`, `PICK_MAX_DTE`, `PICK_MAX_SPREAD_PCT`, `PICK_MIN_OI`.
+**Tuning** (optional repository variables): `PICK_DELTA_MIN`, `PICK_DELTA_MAX`, `PICK_MIN_DTE`, `PICK_MAX_DTE`, `PICK_MAX_SPREAD_PCT`, `PICK_MIN_OI`, `PICK_FILL_SPREAD_FRAC` (default `0.25`; `0` ranks on mid, `0.5` on bid).
 
 Annualized yield favours the shortest expiries, so with `PICK_MIN_DTE=1` next-day contracts often win. Raise `PICK_MIN_DTE` (for example to 7) to prefer later expiries.
 
