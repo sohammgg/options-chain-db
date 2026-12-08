@@ -123,13 +123,14 @@ def get_spot(tk: yf.Ticker) -> float | None:
     try:
         price = clean_float(tk.fast_info["last_price"])
         if price:
-            return price
+            return round(price, 4)
     except Exception as exc:  # noqa: BLE001
         log.debug("fast_info failed: %s", exc)
     hist = tk.history(period="5d", interval="1d")
     if hist.empty:
         raise RuntimeError("no price history returned")
-    return clean_float(hist["Close"].iloc[-1])
+    close = clean_float(hist["Close"].iloc[-1])
+    return None if close is None else round(close, 4)
 
 
 def frame_to_rows(df: pd.DataFrame, *, snapshot_ts: datetime, ticker: str,
