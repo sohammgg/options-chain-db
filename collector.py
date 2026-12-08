@@ -120,6 +120,7 @@ class TickerResult:
     expiries: list[str] = field(default_factory=list)
     rows: list[tuple] = field(default_factory=list)
     error: str | None = None
+    rv: float | None = None  # 20-day realized volatility, annualized
 
 
 def get_spot(tk: yf.Ticker) -> float | None:
@@ -134,6 +135,18 @@ def get_spot(tk: yf.Ticker) -> float | None:
         raise RuntimeError("no price history returned")
     close = clean_float(hist["Close"].iloc[-1])
     return None if close is None else round(close, 4)
+
+
+def realized_vol(tk: yf.Ticker, days: int = 20) -> float | None:
+    """Annualized close-to-close volatility over the last `days` trading days."""
+    hist = tk.history(period="3mo", interval="1d")
+    closes = [c for c in hist["Close"].tolist() if clean_float(c)] if not hist.empty else []
+    rets = [math.log(b / a) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0][-days:]
+    if len(rets) < 10:
+        return None
+    mean = sum(rets) / len(rets)
+    var = sum((r - mean) ** 2 for r in rets) / (len(rets) - 1)
+    return math.sqrt(var) * math.sqrt(252) or None
 
 
 def frame_to_rows(df: pd.DataFrame, *, snapshot_ts: datetime, ticker: str,
@@ -172,6 +185,10 @@ def fetch_ticker(ticker: str, snapshot_ts: datetime, today_ny: date,
     tk = yf.Ticker(ticker)
 
     res.spot = retry(lambda: get_spot(tk), f"{ticker} spot")
+    try:  # used only for pick scoring, so a failure must not fail the ticker
+        res.rv = retry(lambda: realized_vol(tk), f"{ticker} realized vol", attempts=2)
+    except Exception:  # noqa: BLE001
+        res.rv = None
     all_expiries = retry(lambda: list(tk.options), f"{ticker} expiry list")
     if not all_expiries:
         raise RuntimeError("Yahoo returned no option expiries")
@@ -296,7 +313,9 @@ def main() -> int:
                 [res.ticker for res in results if res.rows],
                 today_ny, today_ny + timedelta(days=cfg.max_dte))
             lines.append(picks.format_picks(
-                picks.best_picks(all_rows, snapshot_ts, today_ny, cfg), cfg, er_dates, er_note,
+                picks.best_picks(all_rows, snapshot_ts, today_ny, cfg,
+                                 rvs={res.ticker: res.rv for res in results}),
+                cfg, er_dates, er_note,
                 spots={res.ticker: res.spot for res in results}))
         except Exception as exc:  # noqa: BLE001 - picks must never fail the run
             log.exception("pick selection failed")

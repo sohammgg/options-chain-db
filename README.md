@@ -101,11 +101,15 @@ After each successful collection, the message lists the best **cash-secured put*
 - |delta| between 0.20 and 0.30, using Black-Scholes delta from Yahoo IV and a 4% risk-free rate
 - 1 to 50 days to expiry
 
-**Ranking:** highest annualized yield at a realistic fill price.
+**Ranking:** highest **score**, the premium compared with the stock's expected move.
 - Fill: `mid - 25% of (ask - bid)`. Sellers usually fill a little below mid, so wide quotes are penalised.
-- Put: `fill / strike * 365 / DTE` (capital = cash secured at the strike)
-- Call: `fill / spot * 365 / DTE` (capital = value of the shares held)
-- Each pick also shows its spread as a % of mid.
+- Score: `fill / (spot * RV * sqrt(T))`, where RV is the stock's 20-day realized volatility and T is time to expiry in years. Shown as a %: a score of 25 means the premium is 25% of a one-standard-deviation move over the contract's life.
+- The score does not depend on days to expiry, so 1-day contracts no longer win just because their yield is annualized. It rewards contracts priced above how much the stock actually moves.
+- If RV is unavailable, the contract's own IV is used instead and IV/RV shows `n/a`.
+- **IV/RV:** the contract's implied volatility divided by RV. Above 1 means options are priced richer than recent movement, which favours selling.
+- Annualized yield is still shown for reference:
+  - Put: `fill / strike * 365 / DTE` (capital = cash secured at the strike)
+  - Call: `fill / spot * 365 / DTE` (capital = value of the shares held)
 
 **Message layout** (on success; illustrative numbers). The bot sends it in fixed-width font, with lines of about 27 characters so it fits a phone screen.
 ```
@@ -118,11 +122,13 @@ DRAM  18 Dec 36P @ 0.85
       10d | delta -0.25
       9% OTM | 84% ann.
       6% sprd | fill 0.83
+      IV/RV 1.18 | score 23
       ! Micron 17 Dec (amc)
 SOFI  24 Dec 23P @ 0.40
       16d | delta -0.24
       8% OTM | 38% ann.
       5% sprd | fill 0.39
+      IV/RV 1.05 | score 20
 
 SELL CALL
 ...
@@ -135,7 +141,10 @@ SOFI  Earnings 26 Jan (bmo)
 delta 0.20-0.30, 1-50 DTE
 @ = mid price
 fill = mid - 25% of spread
-ranked by yield at fill
+score = fill as % of the
+  stock's 1sd move (by RV)
+ranked by score
+IV/RV > 1: options rich
 ! = earnings before expiry
 
 Snapshot 08 Dec 15:02 UTC
@@ -156,8 +165,6 @@ Failed, skipped or cancelled runs start with a `[Options collector] FAILED` (or 
 - **Changing the mapping:** set a repository variable `EARNINGS_PROXIES`, for example `DRAM:MU,000660.KS,005930.KS;SMH:NVDA,TSM`. Separate tickers with `;`, and companies with `,`. Use Yahoo symbols.
 
 **Tuning** (optional repository variables): `PICK_DELTA_MIN`, `PICK_DELTA_MAX`, `PICK_MIN_DTE`, `PICK_MAX_DTE`, `PICK_MAX_SPREAD_PCT`, `PICK_MIN_OI`, `PICK_FILL_SPREAD_FRAC` (default `0.25`; `0` ranks on mid, `0.5` on bid).
-
-Annualized yield favours the shortest expiries, so with `PICK_MIN_DTE=1` next-day contracts often win. Raise `PICK_MIN_DTE` (for example to 7) to prefer later expiries.
 
 The picks are a mechanical screen on free Yahoo data. They do not account for earnings dates, dividends or assignment risk.
 

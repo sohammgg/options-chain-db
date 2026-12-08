@@ -4,12 +4,18 @@ For each ticker it picks one cash-secured put and one covered call:
     1. Keep two-sided, reasonably tight, liquid quotes with a sane Yahoo IV.
     2. Compute Black-Scholes delta from Yahoo IV.
     3. Keep contracts with |delta| inside the target range and DTE inside the window.
-    4. Rank by annualized yield at a realistic fill price and take the top one.
+    4. Rank by score (premium vs the stock's expected move) and take the top one.
+
+Score (DTE-neutral, so 1-day contracts do not win just because yields are annualized):
+    score = fill / (spot * RV * sqrt(T))
+    RV = 20-day realized volatility of the underlying. A high score means the premium is
+    large relative to how much the stock actually moves over the contract's life.
+    If RV is unavailable, the contract's own IV is used instead (and IV/RV shows n/a).
 
 Realistic fill (sellers usually fill a little below mid):
     fill = mid - PICK_FILL_SPREAD_FRAC * (ask - bid)
 
-Annualized yield, at the fill price:
+Annualized yield, at the fill price (shown, not used for ranking):
     put  = fill / strike * 365 / DTE   (capital = cash secured at the strike)
     call = fill / spot   * 365 / DTE   (capital = value of 100 shares held)
 
@@ -84,6 +90,8 @@ class Pick:
     spot: float
     fill: float = 0.0
     spread_pct: float = 0.0
+    score: float = 0.0
+    rv: float | None = None
 
 
 def _norm_cdf(x: float) -> float:
@@ -102,9 +110,14 @@ def _years_to_expiry(snapshot_ts: datetime, expiry: date) -> float:
 
 
 def best_picks(rows: list[tuple], snapshot_ts: datetime, today_ny: date,
-               cfg: Settings | None = None) -> dict[str, dict[str, Pick | None]]:
-    """Return {ticker: {"P": Pick|None, "C": Pick|None}} for every ticker in rows."""
+               cfg: Settings | None = None,
+               rvs: dict[str, float | None] | None = None) -> dict[str, dict[str, Pick | None]]:
+    """Return {ticker: {"P": Pick|None, "C": Pick|None}} for every ticker in rows.
+
+    rvs: optional {ticker: annualized realized volatility} used for the score.
+    """
     cfg = cfg or Settings.from_env()
+    rvs = rvs or {}
     out: dict[str, dict[str, Pick | None]] = {}
 
     for row in rows:
@@ -128,22 +141,25 @@ def best_picks(rows: list[tuple], snapshot_ts: datetime, today_ny: date,
         if not (cfg.min_dte <= dte <= cfg.max_dte):
             continue
 
-        delta = bs_delta(spot, strike, _years_to_expiry(snapshot_ts, row[EXPIRY]),
-                         iv, cfg.risk_free, otype)
+        t_years = _years_to_expiry(snapshot_ts, row[EXPIRY])
+        delta = bs_delta(spot, strike, t_years, iv, cfg.risk_free, otype)
         if not (cfg.delta_min <= abs(delta) <= cfg.delta_max):
             continue
 
         capital = strike if otype == "P" else spot
         fill = mid - cfg.fill_spread_frac * (ask - bid)
         ann = fill / capital * 365 / dte
+        rv = rvs.get(ticker)
+        vol = rv if rv else iv
+        score = fill / (spot * vol * math.sqrt(t_years))
 
         current = slot[otype]
-        if current is None or ann > current.ann_yield:
+        if current is None or score > current.score:
             slot[otype] = Pick(ticker=ticker, option_type=otype, expiry=row[EXPIRY],
                                strike=strike, dte=dte, delta=delta, mid=mid, bid=bid,
                                ask=ask, iv=iv, oi=oi, volume=row[VOLUME],
                                ann_yield=ann, spot=spot, fill=fill,
-                               spread_pct=spread_pct)
+                               spread_pct=spread_pct, score=score, rv=rv)
     return out
 
 
@@ -194,6 +210,8 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
             lines.append(f"{pad}{p.dte}d | delta {p.delta:+.2f}")
             lines.append(f"{pad}{otm:.0f}% OTM | {p.ann_yield * 100:.0f}% ann.")
             lines.append(f"{pad}{p.spread_pct:.0f}% sprd | fill {p.fill:.2f}")
+            ivrv = f"{p.iv / p.rv:.2f}" if p.rv else "n/a"
+            lines.append(f"{pad}IV/RV {ivrv} | score {p.score * 100:.0f}")
             for e in earnings.get(t) or []:
                 if e.hits(p.expiry):
                     lines.append(f"{pad}! {who(e, t)}")
@@ -213,6 +231,9 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
     lines.append(f"delta {cfg.delta_min:.2f}-{cfg.delta_max:.2f}, {cfg.min_dte}-{cfg.max_dte} DTE")
     lines.append("@ = mid price")
     lines.append(f"fill = mid - {cfg.fill_spread_frac * 100:.0f}% of spread")
-    lines.append("ranked by yield at fill")
+    lines.append("score = fill as % of the")
+    lines.append("  stock's 1sd move (by RV)")
+    lines.append("ranked by score")
+    lines.append("IV/RV > 1: options rich")
     lines.append("! = earnings before expiry")
     return "\n".join(lines)
