@@ -37,6 +37,12 @@ jobs:
           TICKERS: ${{ vars.TICKERS || 'DRAM,MU,SMH' }}
           MAX_DAYS_TO_EXPIRY: ${{ vars.MAX_DAYS_TO_EXPIRY || '50' }}
           SUMMARY_FILE: run_summary.txt
+          PICK_DELTA_MIN: ${{ vars.PICK_DELTA_MIN || '0.20' }}
+          PICK_DELTA_MAX: ${{ vars.PICK_DELTA_MAX || '0.30' }}
+          PICK_MIN_DTE: ${{ vars.PICK_MIN_DTE || '1' }}
+          PICK_MAX_DTE: ${{ vars.PICK_MAX_DTE || '50' }}
+          PICK_MAX_SPREAD_PCT: ${{ vars.PICK_MAX_SPREAD_PCT || '25' }}
+          PICK_MIN_OI: ${{ vars.PICK_MIN_OI || '10' }}
         run: |
           if [ "${{ inputs.force }}" = "true" ]; then
             python collector.py --force

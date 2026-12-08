@@ -28,6 +28,8 @@ import holidays
 import pandas as pd
 import yfinance as yf
 
+import picks
+
 NY_TZ = ZoneInfo("America/New_York")
 TABLE = "public.options_chain_snapshots"
 COLUMNS = (
@@ -298,6 +300,13 @@ def main() -> int:
         lines.append(f"DB write FAILED: {db_error}")
     else:
         lines.append(f"Rows written: {written}")
+    if all_rows:
+        try:
+            lines.append("")
+            lines.append(picks.format_picks(picks.best_picks(all_rows, snapshot_ts, today_ny)))
+        except Exception as exc:  # noqa: BLE001 - picks must never fail the run
+            log.exception("pick selection failed")
+            lines.append(f"Pick selection failed: {exc}")
     summary = "\n".join(lines)
     print(summary)
     write_summary(summary)

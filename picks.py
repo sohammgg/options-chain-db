@@ -1,0 +1,166 @@
+"""Pick the best wheel-strategy contract to sell per ticker from one snapshot.
+
+For each ticker it picks one cash-secured put and one covered call:
+    1. Keep two-sided, reasonably tight, liquid quotes with a sane Yahoo IV.
+    2. Compute Black-Scholes delta from Yahoo IV.
+    3. Keep contracts with |delta| inside the target range and DTE inside the window.
+    4. Rank by annualized yield and take the top one.
+
+Annualized yield:
+    put  = mid / strike * 365 / DTE   (capital = cash secured at the strike)
+    call = mid / spot   * 365 / DTE   (capital = value of 100 shares held)
+
+Settings (environment variables, all optional):
+    PICK_DELTA_MIN       default 0.20
+    PICK_DELTA_MAX       default 0.30
+    PICK_MIN_DTE         default 1
+    PICK_MAX_DTE         default 50
+    PICK_MAX_SPREAD_PCT  default 25   (ask - bid) / mid, in percent
+    PICK_MIN_OI          default 10   minimum open interest
+    RISK_FREE_RATE       default 0.04 used for delta
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from dataclasses import dataclass
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
+
+NY_TZ = ZoneInfo("America/New_York")
+SECONDS_PER_YEAR = 365 * 24 * 3600
+
+# Positions in the row tuples built by collector.frame_to_rows (see collector.COLUMNS).
+SPOT, EXPIRY, STRIKE, OTYPE, BID, ASK, MID, VOLUME, OI, IV = 2, 3, 4, 5, 7, 8, 9, 12, 13, 14
+TICKER = 1
+
+
+@dataclass
+class Settings:
+    delta_min: float = 0.20
+    delta_max: float = 0.30
+    min_dte: int = 1
+    max_dte: int = 50
+    max_spread_pct: float = 25.0
+    min_oi: int = 10
+    risk_free: float = 0.04
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        e = os.environ.get
+        return cls(
+            delta_min=float(e("PICK_DELTA_MIN", cls.delta_min)),
+            delta_max=float(e("PICK_DELTA_MAX", cls.delta_max)),
+            min_dte=int(e("PICK_MIN_DTE", cls.min_dte)),
+            max_dte=int(e("PICK_MAX_DTE", cls.max_dte)),
+            max_spread_pct=float(e("PICK_MAX_SPREAD_PCT", cls.max_spread_pct)),
+            min_oi=int(e("PICK_MIN_OI", cls.min_oi)),
+            risk_free=float(e("RISK_FREE_RATE", cls.risk_free)),
+        )
+
+
+@dataclass
+class Pick:
+    ticker: str
+    option_type: str
+    expiry: date
+    strike: float
+    dte: int
+    delta: float
+    mid: float
+    bid: float
+    ask: float
+    iv: float
+    oi: int | None
+    volume: int | None
+    ann_yield: float
+    spot: float
+
+
+def _norm_cdf(x: float) -> float:
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def bs_delta(spot: float, strike: float, t_years: float, iv: float, r: float, otype: str) -> float:
+    d1 = (math.log(spot / strike) + (r + 0.5 * iv * iv) * t_years) / (iv * math.sqrt(t_years))
+    return _norm_cdf(d1) if otype == "C" else _norm_cdf(d1) - 1.0
+
+
+def _years_to_expiry(snapshot_ts: datetime, expiry: date) -> float:
+    close = datetime.combine(expiry, time(16, 0), tzinfo=NY_TZ)
+    secs = (close - snapshot_ts).total_seconds()
+    return max(secs, 3600) / SECONDS_PER_YEAR  # floor at one hour to avoid divide-by-zero
+
+
+def best_picks(rows: list[tuple], snapshot_ts: datetime, today_ny: date,
+               cfg: Settings | None = None) -> dict[str, dict[str, Pick | None]]:
+    """Return {ticker: {"P": Pick|None, "C": Pick|None}} for every ticker in rows."""
+    cfg = cfg or Settings.from_env()
+    out: dict[str, dict[str, Pick | None]] = {}
+
+    for row in rows:
+        ticker, otype = row[TICKER], row[OTYPE]
+        slot = out.setdefault(ticker, {"P": None, "C": None})
+
+        spot, strike, bid, ask, mid, iv = (row[SPOT], row[STRIKE], row[BID],
+                                           row[ASK], row[MID], row[IV])
+        if not spot or not strike or mid is None or not bid or not ask or iv is None:
+            continue
+        if not (0.01 < iv < 5.0):
+            continue  # Yahoo uses placeholders like 1e-05 on dead strikes
+        if (ask - bid) / mid * 100 > cfg.max_spread_pct:
+            continue
+        oi = row[OI]
+        if (oi or 0) < cfg.min_oi:
+            continue
+
+        dte = (row[EXPIRY] - today_ny).days
+        if not (cfg.min_dte <= dte <= cfg.max_dte):
+            continue
+
+        delta = bs_delta(spot, strike, _years_to_expiry(snapshot_ts, row[EXPIRY]),
+                         iv, cfg.risk_free, otype)
+        if not (cfg.delta_min <= abs(delta) <= cfg.delta_max):
+            continue
+
+        capital = strike if otype == "P" else spot
+        ann = mid / capital * 365 / dte
+
+        current = slot[otype]
+        if current is None or ann > current.ann_yield:
+            slot[otype] = Pick(ticker=ticker, option_type=otype, expiry=row[EXPIRY],
+                               strike=strike, dte=dte, delta=delta, mid=mid, bid=bid,
+                               ask=ask, iv=iv, oi=oi, volume=row[VOLUME],
+                               ann_yield=ann, spot=spot)
+    return out
+
+
+def _fmt_strike(k: float) -> str:
+    return f"{k:g}"
+
+
+def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None = None) -> str:
+    cfg = cfg or Settings.from_env()
+    lines = [f"Best to sell (|delta| {cfg.delta_min:.2f}-{cfg.delta_max:.2f}, "
+             f"{cfg.min_dte}-{cfg.max_dte} DTE, ranked by annualized yield)"]
+    for ticker in sorted(picks):
+        slot = picks[ticker]
+        spot = next((p.spot for p in slot.values() if p), None)
+        lines.append("")
+        lines.append(f"{ticker}" + (f" (spot {spot:g})" if spot else ""))
+        for otype, label in (("P", "Put "), ("C", "Call")):
+            p = slot[otype]
+            if p is None:
+                lines.append(f"  {label}: no contract met the filters")
+                continue
+            otm = abs(p.strike / p.spot - 1) * 100
+            lines.append(
+                f"  {label}: {p.expiry:%d %b} {_fmt_strike(p.strike)}{otype} | {p.dte}d | "
+                f"delta {p.delta:+.2f} | {otm:.1f}% OTM"
+            )
+            lines.append(
+                f"        mid {p.mid:.2f} ({p.bid:.2f}/{p.ask:.2f}) | IV {p.iv * 100:.0f}% | "
+                f"OI {p.oi or 0:,} | {p.ann_yield * 100:.1f}% ann."
+            )
+    return "\n".join(lines)

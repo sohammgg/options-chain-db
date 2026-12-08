@@ -13,6 +13,7 @@ A daily snapshot of Yahoo Finance option chains, stored in Supabase Postgres.
 | File | Purpose |
 | --- | --- |
 | `collector.py` | Fetches chains with yfinance and writes rows to Postgres |
+| `picks.py` | Picks the best put and call to sell per ticker for the Telegram summary |
 | `notify.py` | Sends the run summary to Telegram |
 | `sql/schema.sql` | Creates the `options_chain_snapshots` table and indexes |
 | `.github/workflows/collect-options.yml` | Scheduled and manual GitHub Actions workflow |
@@ -86,6 +87,34 @@ In the repository, go to **Settings > Secrets and variables > Actions**.
    ```
 
 The scheduled run starts on its own once the workflow file is on the default branch.
+
+## Wheel picks in the Telegram message
+
+After each successful collection, the message lists the best **cash-secured put** and **covered call** to sell per ticker.
+
+**Filters**
+- Bid and ask both above 0, spread no wider than 25% of mid
+- Open interest of at least 10
+- Yahoo IV between 1% and 500% (drops placeholder values)
+- |delta| between 0.20 and 0.30, using Black-Scholes delta from Yahoo IV and a 4% risk-free rate
+- 1 to 50 days to expiry
+
+**Ranking:** highest annualized yield.
+- Put: `mid / strike * 365 / DTE` (capital = cash secured at the strike)
+- Call: `mid / spot * 365 / DTE` (capital = value of the shares held)
+
+**Example**
+```
+SMH (spot 423.32)
+  Put : 18 Dec 405P | 10d | delta -0.26 | 4.3% OTM
+        mid 5.25 (5.20/5.30) | IV 45% | OI 500 | 47.3% ann.
+```
+
+**Tuning** (optional repository variables): `PICK_DELTA_MIN`, `PICK_DELTA_MAX`, `PICK_MIN_DTE`, `PICK_MAX_DTE`, `PICK_MAX_SPREAD_PCT`, `PICK_MIN_OI`.
+
+Annualized yield favours the shortest expiries, so with `PICK_MIN_DTE=1` next-day contracts often win. Raise `PICK_MIN_DTE` (for example to 7) to prefer later expiries.
+
+The picks are a mechanical screen on free Yahoo data. They do not account for earnings dates, dividends or assignment risk.
 
 ## Running locally
 
