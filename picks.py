@@ -177,6 +177,43 @@ def _fmt_oi(oi: int | None) -> str:
     return f"{n:,}"
 
 
+def bias_points(spot: float | None, st, slot: dict) -> int:
+    """Positive favours selling puts, negative favours selling calls.
+
+    +1/-1 each for: 20D slope rising/falling, spot above/below 50D MA,
+    spot more than BIAS_STRETCH_PCT below/above the 20D MA (oversold/stretched),
+    and the best put scoring at least BIAS_SCORE_RATIO times the best call (or vice versa).
+    """
+    flat = float(os.environ.get("TREND_FLAT_PCT", "0.5"))
+    stretch = float(os.environ.get("BIAS_STRETCH_PCT", "5"))
+    ratio = float(os.environ.get("BIAS_SCORE_RATIO", "1.25"))
+    pts = 0
+    if spot and st is not None:
+        if st.ma20_slope_pct is not None:
+            pts += (st.ma20_slope_pct > flat) - (st.ma20_slope_pct < -flat)
+        if st.ma50:
+            pts += 1 if spot >= st.ma50 else -1
+        if st.ma20:
+            dist = (spot / st.ma20 - 1) * 100
+            pts += (dist < -stretch) - (dist > stretch)
+    put, call = slot.get("P"), slot.get("C")
+    if put and call and put.score > 0 and call.score > 0:
+        if put.score >= ratio * call.score:
+            pts += 1
+        elif call.score >= ratio * put.score:
+            pts -= 1
+    return pts
+
+
+def bias_tag(spot: float | None, st, slot: dict, ers: list) -> str:
+    """One word: AVOID, PUTS, CALLS or NEUTRAL."""
+    picked = [p for p in (slot.get("P"), slot.get("C")) if p]
+    if picked and all(any(e.hits(p.expiry) for e in ers) for p in picked):
+        return "AVOID"  # earnings land before every pick expires
+    pts = bias_points(spot, st, slot)
+    return "PUTS" if pts >= 2 else "CALLS" if pts <= -2 else "NEUTRAL"
+
+
 def _trend_lines(spot: float | None, st) -> list[str]:
     """e.g. ['+4.1% vs 20D MA', '20D rising | above 50D']."""
     if not spot or st is None or not st.ma20:
@@ -227,7 +264,8 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
     # Lines wrapped in ** are sent bold (normal font); all other lines in fixed-width font.
     lines = ["**SPOT**"]
     for t in tickers:
-        lines.append(f"{t:<{w}}{_fmt_price(spots[t])}")
+        bias = bias_tag(spots[t], (trends or {}).get(t), picks.get(t) or {}, earnings.get(t) or [])
+        lines.append(f"**{t:<{w}}{_fmt_price(spots[t])}  bias: {bias}**")
         lines.extend(f"{pad}{x}" for x in _trend_lines(spots[t], (trends or {}).get(t)))
 
     for otype, title in (("P", "SELL PUT"), ("C", "SELL CALL")):
@@ -269,4 +307,6 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
     lines.append("ranked by score")
     lines.append("IV/RV > 1: options rich")
     lines.append("! = earnings before expiry")
+    lines.append("bias = trend + pricing pts")
+    lines.append("AVOID = earnings < expiries")
     return "\n".join(lines)

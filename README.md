@@ -117,13 +117,27 @@ After each successful collection, the message lists the best **cash-secured put*
 - **50D:** whether spot is above or below the 50-day moving average.
 - Shows `n/a` when there is not enough price history.
 
+**Bias tag** (next to each spot price): one word suggesting which side to sell.
+
+| Indicator | +1 (toward PUTS) | -1 (toward CALLS) |
+| --- | --- | --- |
+| 20D slope | rising | falling |
+| 50D MA | spot above | spot below |
+| Stretch vs 20D MA | more than 5% below (oversold) | more than 5% above (stretched) |
+| Option pricing | best put score at least 1.25x the best call | best call score at least 1.25x the best put |
+
+- **PUTS:** total of +2 or more. **CALLS:** -2 or less. **NEUTRAL:** anything in between.
+- **AVOID:** earnings land before every pick for that ticker expires. This overrides the points.
+- Missing data (for example `trend n/a`) scores 0.
+- Adjust with repository variables `BIAS_STRETCH_PCT` (default `5`) and `BIAS_SCORE_RATIO` (default `1.25`).
+
 **Message layout** (on success; illustrative numbers). Headings and contract lines are sent **bold**; detail lines are sent in fixed-width font so they align. Telegram cannot bold text inside a fixed-width block, so each line is formatted separately. Lines stay within about 31 characters to fit a phone screen.
 ```
 SPOT                                  (bold)
-DRAM  39.82
+DRAM  39.82  bias: PUTS               (bold)
       +4.1% vs 20D MA
       20D rising | above 50D
-SOFI  13.08
+SOFI  13.08  bias: NEUTRAL            (bold)
       -2.3% vs 20D MA
       20D flat | below 50D
 
@@ -153,6 +167,8 @@ score = premium as % of
 ranked by score
 IV/RV > 1: options rich
 ! = earnings before expiry
+bias = trend + pricing pts
+AVOID = earnings < expiries
 
 Snapshot 09 Dec 14:52 UTC
 DRAM  10 exp | 949 rows

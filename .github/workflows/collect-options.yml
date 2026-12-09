@@ -48,6 +48,8 @@ jobs:
           PICK_FILL_SPREAD_FRAC: ${{ vars.PICK_FILL_SPREAD_FRAC || '0.25' }}
           TREND_SLOPE_DAYS: ${{ vars.TREND_SLOPE_DAYS || '5' }}
           TREND_FLAT_PCT: ${{ vars.TREND_FLAT_PCT || '0.5' }}
+          BIAS_STRETCH_PCT: ${{ vars.BIAS_STRETCH_PCT || '5' }}
+          BIAS_SCORE_RATIO: ${{ vars.BIAS_SCORE_RATIO || '1.25' }}
         run: |
           if [ "${{ inputs.force }}" = "true" ]; then
             python collector.py --force
