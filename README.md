@@ -107,7 +107,7 @@ After each successful collection, the message lists the best **cash-secured put*
 - The score does not depend on days to expiry, so 1-day contracts no longer win just because their yield is annualized. It rewards contracts priced above how much the stock actually moves.
 - If RV is unavailable, the contract's own IV is used instead and IV/RV shows `n/a`.
 - **IV/RV:** the contract's implied volatility divided by RV. Above 1 means options are priced richer than recent movement, which favours selling.
-- Annualized yield is still shown for reference:
+- Annualized yield is calculated but not shown in the message:
   - Put: `fill / strike * 365 / DTE` (capital = cash secured at the strike)
   - Call: `fill / spot * 365 / DTE` (capital = value of the shares held)
 
@@ -120,15 +120,15 @@ SOFI  25.10
 SELL PUT
 DRAM  18 Dec 36P @ 0.85
       10d | delta -0.25
-      9% OTM | 84% ann.
-      6% sprd | fill 0.83
-      IV/RV 1.18 | score 23
+      9% OTM | 6% sprd
+      OI 1,240 | IV/RV 1.18
+      score 23
       ! Micron 17 Dec (amc)
 SOFI  24 Dec 23P @ 0.40
       16d | delta -0.24
-      8% OTM | 38% ann.
-      5% sprd | fill 0.39
-      IV/RV 1.05 | score 20
+      8% OTM | 5% sprd
+      OI 3,415 | IV/RV 1.05
+      score 20
 
 SELL CALL
 ...
@@ -140,8 +140,8 @@ SOFI  Earnings 26 Jan (bmo)
 
 delta 0.20-0.30, 1-50 DTE
 @ = mid price
-fill = mid - 25% of spread
-score = fill as % of the
+OI = open interest
+score = premium as % of
   stock's 1sd move (by RV)
 ranked by score
 IV/RV > 1: options rich

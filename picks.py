@@ -167,6 +167,16 @@ def _fmt_strike(k: float) -> str:
     return f"{k:g}"
 
 
+def _fmt_oi(oi: int | None) -> str:
+    """Compact open interest so lines stay narrow: 1,240 / 12.3k / 1.2M."""
+    n = oi or 0
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 10_000:
+        return f"{n / 1_000:.1f}k"
+    return f"{n:,}"
+
+
 def _fmt_price(x: float | None) -> str:
     return "n/a" if x is None else f"{x:,.2f}"
 
@@ -208,10 +218,10 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
             otm = abs(p.strike / p.spot - 1) * 100
             lines.append(f"{t:<{w}}{p.expiry:%d %b} {_fmt_strike(p.strike)}{otype} @ {p.mid:.2f}")
             lines.append(f"{pad}{p.dte}d | delta {p.delta:+.2f}")
-            lines.append(f"{pad}{otm:.0f}% OTM | {p.ann_yield * 100:.0f}% ann.")
-            lines.append(f"{pad}{p.spread_pct:.0f}% sprd | fill {p.fill:.2f}")
+            lines.append(f"{pad}{otm:.0f}% OTM | {p.spread_pct:.0f}% sprd")
             ivrv = f"{p.iv / p.rv:.2f}" if p.rv else "n/a"
-            lines.append(f"{pad}IV/RV {ivrv} | score {p.score * 100:.0f}")
+            lines.append(f"{pad}OI {_fmt_oi(p.oi)} | IV/RV {ivrv}")
+            lines.append(f"{pad}score {p.score * 100:.0f}")
             for e in earnings.get(t) or []:
                 if e.hits(p.expiry):
                     lines.append(f"{pad}! {who(e, t)}")
@@ -230,8 +240,8 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
     lines.append("")
     lines.append(f"delta {cfg.delta_min:.2f}-{cfg.delta_max:.2f}, {cfg.min_dte}-{cfg.max_dte} DTE")
     lines.append("@ = mid price")
-    lines.append(f"fill = mid - {cfg.fill_spread_frac * 100:.0f}% of spread")
-    lines.append("score = fill as % of the")
+    lines.append("OI = open interest")
+    lines.append("score = premium as % of")
     lines.append("  stock's 1sd move (by RV)")
     lines.append("ranked by score")
     lines.append("IV/RV > 1: options rich")
