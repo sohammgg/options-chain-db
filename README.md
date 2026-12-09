@@ -111,11 +111,21 @@ After each successful collection, the message lists the best **cash-secured put*
   - Put: `fill / strike * 365 / DTE` (capital = cash secured at the strike)
   - Call: `fill / spot * 365 / DTE` (capital = value of the shares held)
 
+**Trend lines** (under each spot price), from completed daily closes; today's unfinished bar is excluded:
+- **% vs 20D MA:** how far spot is above (+) or below (-) the 20-day moving average.
+- **20D slope:** change in the 20-day MA over the last 5 trading days. `rising` above +0.5%, `falling` below -0.5%, otherwise `flat`. Adjust with repository variables `TREND_SLOPE_DAYS` and `TREND_FLAT_PCT`.
+- **50D:** whether spot is above or below the 50-day moving average.
+- Shows `n/a` when there is not enough price history.
+
 **Message layout** (on success; illustrative numbers). Headings and contract lines are sent **bold**; detail lines are sent in fixed-width font so they align. Telegram cannot bold text inside a fixed-width block, so each line is formatted separately. Lines stay within about 31 characters to fit a phone screen.
 ```
 SPOT                                  (bold)
 DRAM  39.82
+      +4.1% vs 20D MA
+      20D rising | above 50D
 SOFI  13.08
+      -2.3% vs 20D MA
+      20D flat | below 50D
 
 SELL PUT                              (bold)
 DRAM  11 Dec 38P @ 0.76  3d           (bold)

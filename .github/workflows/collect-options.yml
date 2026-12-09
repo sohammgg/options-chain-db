@@ -46,6 +46,8 @@ jobs:
           PICK_MAX_SPREAD_PCT: ${{ vars.PICK_MAX_SPREAD_PCT || '25' }}
           PICK_MIN_OI: ${{ vars.PICK_MIN_OI || '10' }}
           PICK_FILL_SPREAD_FRAC: ${{ vars.PICK_FILL_SPREAD_FRAC || '0.25' }}
+          TREND_SLOPE_DAYS: ${{ vars.TREND_SLOPE_DAYS || '5' }}
+          TREND_FLAT_PCT: ${{ vars.TREND_FLAT_PCT || '0.5' }}
         run: |
           if [ "${{ inputs.force }}" = "true" ]; then
             python collector.py --force

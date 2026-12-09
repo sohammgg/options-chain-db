@@ -121,6 +121,7 @@ class TickerResult:
     rows: list[tuple] = field(default_factory=list)
     error: str | None = None
     rv: float | None = None  # 20-day realized volatility, annualized
+    stats: "PriceStats | None" = None
 
 
 def get_spot(tk: yf.Ticker) -> float | None:
@@ -137,16 +138,43 @@ def get_spot(tk: yf.Ticker) -> float | None:
     return None if close is None else round(close, 4)
 
 
-def realized_vol(tk: yf.Ticker, days: int = 20) -> float | None:
-    """Annualized close-to-close volatility over the last `days` trading days."""
-    hist = tk.history(period="3mo", interval="1d")
-    closes = [c for c in hist["Close"].tolist() if clean_float(c)] if not hist.empty else []
-    rets = [math.log(b / a) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0][-days:]
-    if len(rets) < 10:
-        return None
-    mean = sum(rets) / len(rets)
-    var = sum((r - mean) ** 2 for r in rets) / (len(rets) - 1)
-    return math.sqrt(var) * math.sqrt(252) or None
+@dataclass
+class PriceStats:
+    """Built from completed daily closes (today's unfinished bar is dropped)."""
+    rv: float | None = None            # 20-day realized volatility, annualized
+    ma20: float | None = None
+    ma20_slope_pct: float | None = None  # % change of the 20D MA over SLOPE_DAYS
+    ma50: float | None = None
+
+
+def price_stats(tk: yf.Ticker, today_ny: date, rv_days: int = 20,
+                slope_days: int | None = None) -> PriceStats:
+    slope_days = slope_days or int(os.environ.get("TREND_SLOPE_DAYS", "5"))
+    hist = tk.history(period="6mo", interval="1d")
+    if hist.empty:
+        return PriceStats()
+    closes: list[float] = []
+    for ts, c in zip(hist.index, hist["Close"].tolist()):
+        if pd.Timestamp(ts).date() >= today_ny:
+            continue  # skip today's partial bar
+        f = clean_float(c)
+        if f and f > 0:
+            closes.append(f)
+
+    out = PriceStats()
+    rets = [math.log(b / a) for a, b in zip(closes, closes[1:])][-rv_days:]
+    if len(rets) >= 10:
+        mean = sum(rets) / len(rets)
+        var = sum((r - mean) ** 2 for r in rets) / (len(rets) - 1)
+        out.rv = math.sqrt(var) * math.sqrt(252) or None
+    if len(closes) >= 20:
+        out.ma20 = sum(closes[-20:]) / 20
+    if len(closes) >= 20 + slope_days:
+        prev = sum(closes[-20 - slope_days:-slope_days]) / 20
+        out.ma20_slope_pct = (out.ma20 / prev - 1) * 100
+    if len(closes) >= 50:
+        out.ma50 = sum(closes[-50:]) / 50
+    return out
 
 
 def frame_to_rows(df: pd.DataFrame, *, snapshot_ts: datetime, ticker: str,
@@ -185,10 +213,11 @@ def fetch_ticker(ticker: str, snapshot_ts: datetime, today_ny: date,
     tk = yf.Ticker(ticker)
 
     res.spot = retry(lambda: get_spot(tk), f"{ticker} spot")
-    try:  # used only for pick scoring, so a failure must not fail the ticker
-        res.rv = retry(lambda: realized_vol(tk), f"{ticker} realized vol", attempts=2)
+    try:  # used for scoring and trend lines only, so a failure must not fail the ticker
+        res.stats = retry(lambda: price_stats(tk, today_ny), f"{ticker} price history", attempts=2)
+        res.rv = res.stats.rv
     except Exception:  # noqa: BLE001
-        res.rv = None
+        res.stats, res.rv = None, None
     all_expiries = retry(lambda: list(tk.options), f"{ticker} expiry list")
     if not all_expiries:
         raise RuntimeError("Yahoo returned no option expiries")
@@ -316,7 +345,8 @@ def main() -> int:
                 picks.best_picks(all_rows, snapshot_ts, today_ny, cfg,
                                  rvs={res.ticker: res.rv for res in results}),
                 cfg, er_dates, er_note,
-                spots={res.ticker: res.spot for res in results}))
+                spots={res.ticker: res.spot for res in results},
+                trends={res.ticker: res.stats for res in results}))
         except Exception as exc:  # noqa: BLE001 - picks must never fail the run
             log.exception("pick selection failed")
             lines.append(f"Pick selection failed: {exc}")

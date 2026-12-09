@@ -177,18 +177,39 @@ def _fmt_oi(oi: int | None) -> str:
     return f"{n:,}"
 
 
+def _trend_lines(spot: float | None, st) -> list[str]:
+    """e.g. ['+4.1% vs 20D MA', '20D rising | above 50D']."""
+    if not spot or st is None or not st.ma20:
+        return ["trend n/a"]
+    flat = float(os.environ.get("TREND_FLAT_PCT", "0.5"))
+    out = [f"{(spot / st.ma20 - 1) * 100:+.1f}% vs 20D MA"]
+    if st.ma20_slope_pct is None:
+        slope = "20D n/a"
+    elif st.ma20_slope_pct > flat:
+        slope = "20D rising"
+    elif st.ma20_slope_pct < -flat:
+        slope = "20D falling"
+    else:
+        slope = "20D flat"
+    ma50 = "50D n/a" if not st.ma50 else ("above 50D" if spot >= st.ma50 else "below 50D")
+    out.append(f"{slope} | {ma50}")
+    return out
+
+
 def _fmt_price(x: float | None) -> str:
     return "n/a" if x is None else f"{x:,.2f}"
 
 
 def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None = None,
                  earnings: dict | None = None, earnings_note: str | None = None,
-                 spots: dict[str, float | None] | None = None) -> str:
+                 spots: dict[str, float | None] | None = None,
+                 trends: dict | None = None) -> str:
     """Narrow Telegram block: SPOT, SELL PUT, SELL CALL, EARNINGS.
 
     Lines stay around 27 characters so they fit a phone screen in fixed-width font.
     earnings: optional {ticker: [earnings.Earnings]} used to flag picks that span a report.
     spots:    optional {ticker: spot}; tickers listed here are shown even without picks.
+    trends:   optional {ticker: collector.PriceStats} for the moving-average lines.
     """
     cfg = cfg or Settings.from_env()
     earnings = earnings or {}
@@ -207,6 +228,7 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
     lines = ["**SPOT**"]
     for t in tickers:
         lines.append(f"{t:<{w}}{_fmt_price(spots[t])}")
+        lines.extend(f"{pad}{x}" for x in _trend_lines(spots[t], (trends or {}).get(t)))
 
     for otype, title in (("P", "SELL PUT"), ("C", "SELL CALL")):
         lines.append("")
