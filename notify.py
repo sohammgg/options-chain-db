@@ -46,6 +46,24 @@ def send(token: str, chat_id: str, text: str, attempts: int = 3) -> None:
             time.sleep(3 * attempt)
 
 
+def render_html(body: str) -> str:
+    """Telegram HTML: lines wrapped in ** become bold, other lines fixed-width.
+
+    Telegram cannot bold text inside a fixed-width block, so each line is formatted
+    on its own: headings and contract lines bold, detail lines as inline code so
+    their indentation and columns stay aligned.
+    """
+    out = []
+    for line in body.splitlines():
+        if not line.strip():
+            out.append("")
+        elif line.startswith("**") and line.endswith("**") and len(line) > 4:
+            out.append(f"<b>{html.escape(line[2:-2], quote=False)}</b>")
+        else:
+            out.append(f"<code>{html.escape(line, quote=False)}</code>")
+    return "\n".join(out)
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--status", required=True)
@@ -72,14 +90,13 @@ def main() -> int:
     body = summary or "No summary produced (the job failed before the collector ran)."
     if label == "SUCCESS":
         # Picks first; a short status line at the bottom.
-        body = f"{body}\n\nSUCCESS: data saved."
+        body = f"{body}\n\n**SUCCESS: data saved.**"
     else:
         # Failures, skips and cancellations lead with the status so they stand out.
-        body = f"[Options collector] {label}\n\n{body}"
+        body = f"**[Options collector] {label}**\n\n{body}"
     if len(body) > MAX_LEN:
         body = body[:MAX_LEN] + "\n...(truncated)"
-    # <pre> renders in fixed-width font so the columns line up on a phone.
-    text = f"<pre>{html.escape(body, quote=False)}</pre>"
+    text = render_html(body)
     url = os.environ.get("RUN_URL")
     if url:
         text += f"\n{html.escape(url)}"

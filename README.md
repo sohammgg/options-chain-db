@@ -111,32 +111,29 @@ After each successful collection, the message lists the best **cash-secured put*
   - Put: `fill / strike * 365 / DTE` (capital = cash secured at the strike)
   - Call: `fill / spot * 365 / DTE` (capital = value of the shares held)
 
-**Message layout** (on success; illustrative numbers). The bot sends it in fixed-width font, with lines of about 27 characters so it fits a phone screen.
+**Message layout** (on success; illustrative numbers). Headings and contract lines are sent **bold**; detail lines are sent in fixed-width font so they align. Telegram cannot bold text inside a fixed-width block, so each line is formatted separately. Lines stay within about 31 characters to fit a phone screen.
 ```
-SPOT
-DRAM  39.56
-SOFI  25.10
+SPOT                                  (bold)
+DRAM  39.82
+SOFI  13.08
 
-SELL PUT
-DRAM  18 Dec 36P @ 0.85
-      10d | delta -0.25
-      9% OTM | 6% sprd
-      OI 1,240 | IV/RV 1.18
-      score 23
+SELL PUT                              (bold)
+DRAM  11 Dec 38P @ 0.76  3d           (bold)
+      delta -0.29 | 5% OTM
+      15% sprd | OI 1,240
+      IV/RV 0.89 | score 17
       ! Micron 17 Dec (amc)
-SOFI  24 Dec 23P @ 0.40
-      16d | delta -0.24
-      8% OTM | 5% sprd
-      OI 3,415 | IV/RV 1.05
-      score 20
+SOFI  11 Dec 12.5P @ 0.15  3d         (bold)
+      delta -0.25 | 4% OTM
+      6% sprd | OI 12.3k
+      IV/RV 1.63 | score 27
 
-SELL CALL
+SELL CALL                             (bold)
 ...
 
-EARNINGS (next 50d)
+EARNINGS (next 50d)                   (bold)
 DRAM  Micron 17 Dec (amc)
-      SK Hynix 22 Jan
-SOFI  Earnings 26 Jan (bmo)
+      SK Hynix 27 Jan
 
 delta 0.20-0.30, 1-50 DTE
 @ = mid price
@@ -147,12 +144,12 @@ ranked by score
 IV/RV > 1: options rich
 ! = earnings before expiry
 
-Snapshot 08 Dec 15:02 UTC
+Snapshot 09 Dec 14:52 UTC
 DRAM  10 exp | 949 rows
-SOFI  10 exp | 1,520 rows
-Rows written: 2,469
+SOFI  7 exp | 421 rows
+Rows written: 1,450
 
-SUCCESS: data saved.
+SUCCESS: data saved.                  (bold)
 ```
 `amc` = after close, `bmo` = before open.
 

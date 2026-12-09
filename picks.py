@@ -203,25 +203,26 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
     def who(e, t: str) -> str:
         return ("Earnings" if e.symbol == t else e.name) + " " + e.short_label
 
-    lines = ["SPOT"]
+    # Lines wrapped in ** are sent bold (normal font); all other lines in fixed-width font.
+    lines = ["**SPOT**"]
     for t in tickers:
         lines.append(f"{t:<{w}}{_fmt_price(spots[t])}")
 
     for otype, title in (("P", "SELL PUT"), ("C", "SELL CALL")):
         lines.append("")
-        lines.append(title)
+        lines.append(f"**{title}**")
         for t in tickers:
             p = (picks.get(t) or {}).get(otype)
             if p is None:
                 lines.append(f"{t:<{w}}none met filters")
                 continue
             otm = abs(p.strike / p.spot - 1) * 100
-            lines.append(f"{t:<{w}}{p.expiry:%d %b} {_fmt_strike(p.strike)}{otype} @ {p.mid:.2f}")
-            lines.append(f"{pad}{p.dte}d | delta {p.delta:+.2f}")
-            lines.append(f"{pad}{otm:.0f}% OTM | {p.spread_pct:.0f}% sprd")
+            lines.append(f"**{t:<{w}}{p.expiry:%d %b} {_fmt_strike(p.strike)}{otype} "
+                         f"@ {p.mid:.2f}  {p.dte}d**")
             ivrv = f"{p.iv / p.rv:.2f}" if p.rv else "n/a"
-            lines.append(f"{pad}OI {_fmt_oi(p.oi)} | IV/RV {ivrv}")
-            lines.append(f"{pad}score {p.score * 100:.0f}")
+            lines.append(f"{pad}delta {p.delta:+.2f} | {otm:.0f}% OTM")
+            lines.append(f"{pad}{p.spread_pct:.0f}% sprd | OI {_fmt_oi(p.oi)}")
+            lines.append(f"{pad}IV/RV {ivrv} | score {p.score * 100:.0f}")
             for e in earnings.get(t) or []:
                 if e.hits(p.expiry):
                     lines.append(f"{pad}! {who(e, t)}")
@@ -232,7 +233,7 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
             er_lines.append(f"{t if i == 0 else '':<{w}}{who(e, t)}")
     if er_lines or earnings_note:
         lines.append("")
-        lines.append(f"EARNINGS (next {cfg.max_dte}d)")
+        lines.append(f"**EARNINGS (next {cfg.max_dte}d)**")
         lines.extend(er_lines or ["None found."])
         if earnings_note:
             lines.append(earnings_note)
