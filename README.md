@@ -4,7 +4,7 @@ A daily snapshot of Yahoo Finance option chains, stored in Supabase Postgres.
 
 - **Tickers:** `DRAM`, `MU`, `SMH` (configurable)
 - **Expiries:** today to 50 calendar days out (configurable)
-- **Schedule:** 22:52 SGT (14:52 UTC), Monday to Friday, via GitHub Actions, plus manual runs
+- **Schedule:** manual runs only (Actions > Collect options chains > Run workflow). The automatic GitHub schedule was removed because it ran 10 to 15 hours late.
 - **Skips:** weekends and NYSE holidays (based on the New York date)
 - **Alerts:** Telegram message on success, skip or failure
 
@@ -17,7 +17,7 @@ A daily snapshot of Yahoo Finance option chains, stored in Supabase Postgres.
 | `earnings.py` | Looks up upcoming earnings dates (Finnhub, then Yahoo), including ETF proxy companies |
 | `notify.py` | Sends the run summary to Telegram |
 | `sql/schema.sql` | Creates the `options_chain_snapshots` table and indexes |
-| `.github/workflows/collect-options.yml` | Scheduled and manual GitHub Actions workflow |
+| `.github/workflows/collect-options.yml` | GitHub Actions workflow, run manually |
 
 ## Stored columns
 
@@ -88,7 +88,6 @@ In the repository, go to **Settings > Secrets and variables > Actions**.
    group by ticker;
    ```
 
-The scheduled run starts on its own once the workflow file is on the default branch.
 
 ## Wheel picks in the Telegram message
 
@@ -208,7 +207,7 @@ python collector.py --force     # ignore weekend/holiday check
 - **Retries:** each Yahoo call (spot, expiry list, each chain) is retried 4 times with exponential backoff (2, 4, 8 s). The database write is retried 4 times (5, 10, 20 s).
 - **Partial failures:** if one ticker fails, the others are still written. The run then exits with an error so you get a failure alert listing the ticker.
 - **Idempotency:** rows are unique on `(snapshot_ts, contract_symbol)`. A manual re-run creates a new snapshot with its own timestamp.
-- **Timing:** 22:52 SGT is 09:52 ET in US winter and 10:52 ET in US summer. The time is kept off the top of the hour because GitHub delays or drops scheduled runs at :00 when busy. Snapshots are taken during the US session, so quotes are live intraday values. GitHub can start scheduled runs 5 to 30 minutes late at busy times.
+- **Timing:** run it while the US market is open (21:30 to 05:00 SGT in US winter, 22:30 to 04:00 SGT in US summer) to capture live quotes. Runs outside market hours save the last closing quotes.
 - **Holidays:** uses the `holidays` package NYSE calendar (includes Good Friday). Early-close days are not skipped.
 - **Data quality:** Yahoo data is free and unofficial. Expect occasional zero bids, stale last prices and placeholder IVs (such as `1e-05`) on illiquid strikes. Filter on `bid > 0` or `open_interest > 0` in analysis.
 - **Storage:** each run writes roughly a few thousand rows depending on the chains. Supabase free tier allows 500 MB, so monitor table size over time.

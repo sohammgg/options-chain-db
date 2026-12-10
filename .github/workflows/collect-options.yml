@@ -1,10 +1,10 @@
 name: Collect options chains
 
 on:
-  schedule:
-    # 14:52 UTC = 22:52 SGT, Monday to Friday (09:52 New York in winter, 10:52 in summer).
-    # Kept off the top of the hour: GitHub delays or drops scheduled runs at :00 when busy.
-    - cron: "52 14 * * 1-5"
+  # Manual runs only. The GitHub schedule was removed because it started runs
+  # 10 to 15 hours late. To restore it, add back:
+  #   schedule:
+  #     - cron: "52 14 * * 1-5"   # 22:52 SGT, Monday to Friday
   workflow_dispatch:
     inputs:
       force:
