@@ -207,7 +207,7 @@ python collector.py --force     # ignore weekend/holiday check
 - **Retries:** each Yahoo call (spot, expiry list, each chain) is retried 4 times with exponential backoff (2, 4, 8 s). The database write is retried 4 times (5, 10, 20 s).
 - **Partial failures:** if one ticker fails, the others are still written. The run then exits with an error so you get a failure alert listing the ticker.
 - **Idempotency:** rows are unique on `(snapshot_ts, contract_symbol)`. A manual re-run creates a new snapshot with its own timestamp.
-- **Timing:** run it while the US market is open (21:30 to 05:00 SGT in US winter, 22:30 to 04:00 SGT in US summer) to capture live quotes. Runs outside market hours save the last closing quotes.
+- **Timing:** run it while the US market is open (22:30 to 05:00 SGT in US winter, 21:30 to 04:00 SGT in US summer) to capture live quotes. Runs outside market hours save the last closing quotes.
 - **Holidays:** uses the `holidays` package NYSE calendar (includes Good Friday). Early-close days are not skipped.
 - **Data quality:** Yahoo data is free and unofficial. Expect occasional zero bids, stale last prices and placeholder IVs (such as `1e-05`) on illiquid strikes. Filter on `bid > 0` or `open_interest > 0` in analysis.
 - **Storage:** each run writes roughly a few thousand rows depending on the chains. Supabase free tier allows 500 MB, so monitor table size over time.
