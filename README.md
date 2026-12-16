@@ -94,7 +94,7 @@ In the repository, go to **Settings > Secrets and variables > Actions**.
 After each successful collection, the message lists the best **cash-secured put** and **covered call** to sell per ticker.
 
 **Filters**
-- Bid and ask both above 0, spread no wider than 25% of mid
+- Bid and ask both above 0, spread no wider than 25% of mid (50% for ASX, whose thin monthly options quote wider). Per-ticker limits come from `PICK_MAX_SPREAD_PCT_BY_TICKER`, for example `ASX:50,SOFI:20`.
 - Open interest of at least 10
 - Yahoo IV between 1% and 500% (drops placeholder values)
 - |delta| between 0.20 and 0.30, using Black-Scholes delta from Yahoo IV and a 4% risk-free rate
@@ -187,7 +187,7 @@ Failed, skipped or cancelled runs start with a `[Options collector] FAILED` (or 
 - **ETF proxies:** an ETF has no earnings of its own, so it can be mapped to the companies that drive it. By default, DRAM uses Micron (`MU`), SK Hynix (`000660.KS`) and Samsung (`005930.KS`).
 - **Changing the mapping:** set a repository variable `EARNINGS_PROXIES`, for example `DRAM:MU,000660.KS,005930.KS;SMH:NVDA,TSM`. Separate tickers with `;`, and companies with `,`. Use Yahoo symbols.
 
-**Tuning** (optional repository variables): `PICK_DELTA_MIN`, `PICK_DELTA_MAX`, `PICK_MIN_DTE`, `PICK_MAX_DTE`, `PICK_MAX_SPREAD_PCT`, `PICK_MIN_OI`, `PICK_FILL_SPREAD_FRAC` (default `0.25`; `0` ranks on mid, `0.5` on bid).
+**Tuning** (optional repository variables): `PICK_DELTA_MIN`, `PICK_DELTA_MAX`, `PICK_MIN_DTE`, `PICK_MAX_DTE`, `PICK_MAX_SPREAD_PCT`, `PICK_MAX_SPREAD_PCT_BY_TICKER` (default `ASX:50`), `PICK_MIN_OI`, `PICK_FILL_SPREAD_FRAC` (default `0.25`; `0` ranks on mid, `0.5` on bid).
 
 The picks are a mechanical screen on free Yahoo data. They do not account for earnings dates, dividends or assignment risk.
 
