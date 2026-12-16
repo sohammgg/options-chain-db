@@ -25,6 +25,7 @@ Settings (environment variables, all optional):
     PICK_MIN_DTE         default 1
     PICK_MAX_DTE         default 50
     PICK_MAX_SPREAD_PCT  default 25   (ask - bid) / mid, in percent
+    PICK_MAX_SPREAD_PCT_BY_TICKER  default ASX:50   per-ticker overrides, e.g. ASX:50,SOFI:20
     PICK_MIN_OI          default 10   minimum open interest
     PICK_FILL_SPREAD_FRAC default 0.25 share of the spread given up below mid
     RISK_FREE_RATE       default 0.04 used for delta
@@ -34,7 +35,7 @@ from __future__ import annotations
 
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
@@ -44,6 +45,19 @@ SECONDS_PER_YEAR = 365 * 24 * 3600
 # Positions in the row tuples built by collector.frame_to_rows (see collector.COLUMNS).
 SPOT, EXPIRY, STRIKE, OTYPE, BID, ASK, MID, VOLUME, OI, IV = 2, 3, 4, 5, 7, 8, 9, 12, 13, 14
 TICKER = 1
+
+
+def _parse_ticker_pcts(raw: str | None) -> dict:
+    """'ASX:50, SOFI:20' -> {'ASX': 50.0, 'SOFI': 20.0}. Bad entries are ignored."""
+    out = {}
+    for part in (raw or "").split(","):
+        if ":" in part:
+            t, v = part.split(":", 1)
+            try:
+                out[t.strip().upper()] = float(v)
+            except ValueError:
+                continue
+    return out
 
 
 @dataclass
@@ -56,6 +70,10 @@ class Settings:
     min_oi: int = 10
     risk_free: float = 0.04
     fill_spread_frac: float = 0.25
+    spread_by_ticker: dict = field(default_factory=lambda: {"ASX": 50.0})
+
+    def max_spread_for(self, ticker: str) -> float:
+        return self.spread_by_ticker.get(ticker.upper(), self.max_spread_pct)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -69,6 +87,7 @@ class Settings:
             min_oi=int(e("PICK_MIN_OI", cls.min_oi)),
             risk_free=float(e("RISK_FREE_RATE", cls.risk_free)),
             fill_spread_frac=float(e("PICK_FILL_SPREAD_FRAC", cls.fill_spread_frac)),
+            spread_by_ticker=_parse_ticker_pcts(e("PICK_MAX_SPREAD_PCT_BY_TICKER", "ASX:50")),
         )
 
 
@@ -131,7 +150,7 @@ def best_picks(rows: list[tuple], snapshot_ts: datetime, today_ny: date,
         if not (0.01 < iv < 5.0):
             continue  # Yahoo uses placeholders like 1e-05 on dead strikes
         spread_pct = (ask - bid) / mid * 100
-        if spread_pct > cfg.max_spread_pct:
+        if spread_pct > cfg.max_spread_for(ticker):
             continue
         oi = row[OI]
         if (oi or 0) < cfg.min_oi:
@@ -300,6 +319,8 @@ def format_picks(picks: dict[str, dict[str, Pick | None]], cfg: Settings | None 
 
     lines.append("")
     lines.append(f"delta {cfg.delta_min:.2f}-{cfg.delta_max:.2f}, {cfg.min_dte}-{cfg.max_dte} DTE")
+    overrides = [f"{t} {v:g}%" for t, v in cfg.spread_by_ticker.items() if t in tickers]
+    lines.append(f"max sprd {cfg.max_spread_pct:g}%" + (f" ({', '.join(overrides)})" if overrides else ""))
     lines.append("@ = mid price")
     lines.append("OI = open interest")
     lines.append("score = premium as % of")

@@ -44,6 +44,7 @@ jobs:
           PICK_MIN_DTE: ${{ vars.PICK_MIN_DTE || '1' }}
           PICK_MAX_DTE: ${{ vars.PICK_MAX_DTE || '50' }}
           PICK_MAX_SPREAD_PCT: ${{ vars.PICK_MAX_SPREAD_PCT || '25' }}
+          PICK_MAX_SPREAD_PCT_BY_TICKER: ${{ vars.PICK_MAX_SPREAD_PCT_BY_TICKER || 'ASX:50' }}
           PICK_MIN_OI: ${{ vars.PICK_MIN_OI || '10' }}
           PICK_FILL_SPREAD_FRAC: ${{ vars.PICK_FILL_SPREAD_FRAC || '0.25' }}
           TREND_SLOPE_DAYS: ${{ vars.TREND_SLOPE_DAYS || '5' }}

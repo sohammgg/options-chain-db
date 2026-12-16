@@ -159,6 +159,7 @@ DRAM  Micron 17 Dec (amc)
       SK Hynix 27 Jan
 
 delta 0.20-0.30, 1-50 DTE
+max sprd 25% (ASX 50%)
 @ = mid price
 OI = open interest
 score = premium as % of
